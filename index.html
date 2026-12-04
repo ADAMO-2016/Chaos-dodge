@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Dodge Chaos | تجنب الفوضى</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0b17; color: #fff;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; touch-action: none; user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; top: 10px; left: 0; right: 0; display: flex; justify-content: space-between;
+    padding: 0 16px; font-size: 20px; font-weight: 700; pointer-events: none; }
+  #banner { position: fixed; top: 22%; left: 0; right: 0; text-align: center; font-size: 44px; font-weight: 900;
+    color: #ff4d6d; opacity: 0; transition: opacity .3s; pointer-events: none; text-shadow: 0 0 20px #ff4d6d; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,8,20,.82); padding: 16px; }
+  .overlay.hidden { display: none; }
+  .panel { width: 100%; max-width: 380px; background: #16162b; border: 1px solid #2d2d55; border-radius: 20px;
+    padding: 22px; text-align: center; max-height: 94vh; overflow-y: auto; }
+  h1 { margin: 0 0 4px; font-size: 34px; color: #ff4d6d; letter-spacing: 1px; }
+  h2 { margin: 0 0 8px; font-size: 26px; }
+  p { margin: 6px 0 14px; color: #b9b9d6; font-size: 15px; line-height: 1.6; }
+  button { width: 100%; padding: 14px; margin-top: 8px; border: 0; border-radius: 12px; font-size: 18px;
+    font-weight: 700; color: #fff; background: #ff4d6d; cursor: pointer; }
+  button.alt { background: #2d2d55; }
+  button:disabled { opacity: .5; }
+  input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #2d2d55; background: #0b0b17;
+    color: #fff; font-size: 17px; text-align: center; }
+  ol { list-style: none; counter-reset: n; margin: 10px 0 0; padding: 0; text-align: right; }
+  ol li { counter-increment: n; display: flex; justify-content: space-between; padding: 8px 12px;
+    background: #1d1d3a; border-radius: 10px; margin-bottom: 6px; font-size: 16px; }
+  ol li::before { content: counter(n); color: #ff4d6d; font-weight: 800; margin-inline-end: 10px; }
+  ol li span:first-of-type { flex: 1; }
+  .big { font-size: 46px; font-weight: 900; color: #ffd166; margin: 4px 0; }
+  .small { font-size: 13px; color: #8888aa; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud"><div>النتيجة: <span id="score">0</span></div><div>الأفضل: <span id="best">0</span></div></div>
+<div id="banner">فوضى!</div>
+
+<div id="menu" class="overlay">
+  <div class="panel">
+    <h1>DODGE CHAOS</h1>
+    <p>حرّك إصبعك (أو الماوس، أو الأسهم) لتتجنب الكرات الساقطة. كل ما صمدت أكثر، زادت الفوضى!</p>
+    <button id="startBtn">ابدأ اللعب</button>
+    <h2 style="margin-top:20px">🏆 المتصدرون</h2>
+    <ol id="board1"><li>جاري التحميل...</li></ol>
+  </div>
+</div>
+
+<div id="over" class="overlay hidden">
+  <div class="panel">
+    <h2>خسرت! 💥</h2>
+    <div class="big" id="finalScore">0</div>
+    <input id="nameInput" maxlength="12" placeholder="اكتب اسمك">
+    <button id="saveBtn">احفظ نتيجتي</button>
+    <ol id="board2"></ol>
+    <button id="againBtn" class="alt">العب مرة أخرى</button>
+    <div class="small" id="msg"></div>
+  </div>
+</div>
+
+<script type="module">
+// ================= Firebase =================
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
+import { getFirestore, collection, addDoc, getDocs, query, orderBy, limit, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAa5FSDtZIErnMJianCQzIenXT7dENmKHU",
+  authDomain: "dodge-chaos.firebaseapp.com",
+  projectId: "dodge-chaos",
+  storageBucket: "dodge-chaos.firebasestorage.app",
+  messagingSenderId: "1064124129974",
+  appId: "1:1064124129974:web:f81cb3fd6eac24e2b03c17",
+  measurementId: "G-2LN5PQT7MG"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+isSupported().then(ok => { if (ok) getAnalytics(app); }).catch(() => {});
+
+async function loadBoard(el) {
+  el.innerHTML = "<li>جاري التحميل...</li>";
+  try {
+    const q = query(collection(db, "scores"), orderBy("score", "desc"), limit(10));
+    const snap = await getDocs(q);
+    if (snap.empty) { el.innerHTML = "<li>ما في نتائج بعد، كن الأول!</li>"; return; }
+    el.innerHTML = "";
+    snap.forEach(d => {
+      const { name, score } = d.data();
+      const li = document.createElement("li");
+      const a = document.createElement("span"); a.textContent = name;
+      const b = document.createElement("span"); b.textContent = score;
+      li.append(a, b);
+      el.appendChild(li);
+    });
+  } catch (e) {
+    console.error(e);
+    el.innerHTML = "<li>تعذّر تحميل اللوحة</li>";
+  }
+}
+
+async function saveScore(name, score) {
+  await addDoc(collection(db, "scores"), { name, score, createdAt: serverTimestamp() });
+}
+
+// ================= Game =================
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", resize); resize();
+
+let state = "menu";
+let player, obs, parts, score, time, spawnT, chaosT, bannerT, targetX, keys = {};
+let best = Number(localStorage.getItem("dc_best") || 0);
+$("best").textContent = best;
+$("nameInput").value = localStorage.getItem("dc_name") || "";
+
+function reset() {
+  player = { x: W / 2, y: H - 90, r: 15 };
+  targetX = W / 2;
+  obs = []; parts = [];
+  score = 0; time = 0; spawnT = 0; chaosT = 8; bannerT = 0;
+}
+
+function spawn(side) {
+  const diff = 1 + time / 25;
+  const r = 9 + Math.random() * 18;
+  const o = { r, hue: Math.floor(Math.random() * 360), rot: 0 };
+  if (side) { // فوضى: من الجوانب
+    o.x = side === "L" ? -r : W + r;
+    o.y = Math.random() * H * 0.6;
+    o.vx = (side === "L" ? 1 : -1) * (160 + Math.random() * 120) * diff * 0.7;
+    o.vy = 60 + Math.random() * 80;
+  } else {
+    o.x = Math.random() * W;
+    o.y = -r;
+    o.vx = (Math.random() - 0.5) * 80 * diff;
+    o.vy = (130 + Math.random() * 110) * Math.min(diff, 3);
+  }
+  obs.push(o);
+}
+
+function explode(x, y) {
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * 6.283, s = 80 + Math.random() * 260;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1 });
+  }
+}
+
+function update(dt) {
+  time += dt; score = Math.floor(time * 10);
+  // حركة اللاعب
+  const k = (keys.ArrowLeft || keys.a ? -1 : 0) + (keys.ArrowRight || keys.d ? 1 : 0);
+  if (k) targetX += k * 520 * dt;
+  targetX = Math.max(player.r, Math.min(W - player.r, targetX));
+  player.x += (targetX - player.x) * Math.min(1, dt * 18);
+
+  // توليد العقبات
+  spawnT -= dt;
+  if (spawnT <= 0) { spawn(); spawnT = Math.max(0.12, 0.65 - time * 0.01); }
+
+  // حدث الفوضى
+  chaosT -= dt;
+  if (chaosT <= 0) {
+    chaosT = 10 + Math.random() * 4;
+    bannerT = 1.5;
+    for (let i = 0; i < 8; i++) { spawn(Math.random() < 0.5 ? "L" : "R"); }
+    for (let i = 0; i < 5; i++) { spawn(); }
+  }
+  if (bannerT > 0) { bannerT -= dt; $("banner").style.opacity = bannerT > 0 ? 1 : 0; }
+
+  // تحديث العقبات + التصادم
+  for (let i = obs.length - 1; i >= 0; i--) {
+    const o = obs[i];
+    o.x += o.vx * dt; o.y += o.vy * dt; o.rot += dt * 3;
+    if (o.y - o.r > H + 20 || o.x < -80 || o.x > W + 80) { obs.splice(i, 1); continue; }
+    const dx = o.x - player.x, dy = o.y - player.y;
+    if (dx * dx + dy * dy < (o.r + player.r * 0.8) ** 2) { gameOver(); return; }
+  }
+  $("score").textContent = score;
+}
+
+function draw() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#0b0b17"); g.addColorStop(1, "#1b1030");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  if (state === "play" || state === "over") {
+    for (const o of obs) {
+      ctx.save();
+      ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+      ctx.fillStyle = `hsl(${o.hue} 90% 60%)`;
+      ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, rr = i % 2 ? o.r * 0.65 : o.r;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    if (state === "play") {
+      ctx.fillStyle = "#4cc9f0";
+      ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+    }
+    for (const p of parts) {
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(p.x, p.y, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state === "play") update(dt);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 1.2;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function startGame() {
+  reset(); state = "play";
+  $("menu").classList.add("hidden"); $("over").classList.add("hidden");
+  $("score").textContent = 0; $("banner").style.opacity = 0;
+}
+
+function gameOver() {
+  state = "over";
+  explode(player.x, player.y);
+  if (score > best) { best = score; localStorage.setItem("dc_best", best); $("best").textContent = best; }
+  $("finalScore").textContent = score;
+  $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
+  $("msg").textContent = "";
+  $("board2").innerHTML = "";
+  setTimeout(() => { $("over").classList.remove("hidden"); loadBoard($("board2")); }, 600);
+}
+
+// ================= الأزرار والتحكم =================
+$("startBtn").addEventListener("click", startGame);
+$("againBtn").addEventListener("click", startGame);
+
+$("saveBtn").addEventListener("click", async () => {
+  const name = $("nameInput").value.trim().slice(0, 12);
+  if (!name) { $("msg").textContent = "اكتب اسمك أولاً"; return; }
+  $("saveBtn").disabled = true; $("saveBtn").textContent = "جاري الحفظ...";
+  try {
+    localStorage.setItem("dc_name", name);
+    await saveScore(name, score);
+    $("saveBtn").textContent = "تم الحفظ ✅";
+    loadBoard($("board2"));
+  } catch (e) {
+    console.error(e);
+    $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
+    $("msg").textContent = "تعذّر الحفظ. تأكد من إنشاء Firestore وقواعد الأمان.";
+  }
+});
+
+function pointer(e) {
+  if (state !== "play") return;
+  const t = e.touches ? e.touches[0] : e;
+  targetX = t.clientX;
+}
+cv.addEventListener("touchstart", pointer, { passive: true });
+cv.addEventListener("touchmove", pointer, { passive: true });
+cv.addEventListener("mousemove", pointer);
+addEventListener("keydown", e => { keys[e.key] = true; });
+addEventListener("keyup", e => { keys[e.key] = false; });
+
+reset();
+loadBoard($("board1"));
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
