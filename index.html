@@ -7,60 +7,121 @@
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0b17; color: #fff;
-    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; touch-action: none; user-select: none; }
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #hud { position: fixed; top: 10px; left: 0; right: 0; display: flex; justify-content: space-between;
     padding: 0 16px; font-size: 20px; font-weight: 700; pointer-events: none; }
   #banner { position: fixed; top: 22%; left: 0; right: 0; text-align: center; font-size: 44px; font-weight: 900;
     color: #ff4d6d; opacity: 0; transition: opacity .3s; pointer-events: none; text-shadow: 0 0 20px #ff4d6d; }
+  #info { position: fixed; bottom: 18px; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700;
+    color: #ffd166; pointer-events: none; }
+  #rank { position: fixed; top: 46px; left: 10px; font-size: 13px; background: rgba(10,10,25,.6);
+    border-radius: 10px; padding: 6px 10px; pointer-events: none; line-height: 1.7; direction: rtl; }
+  .hidden { display: none !important; }
   .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(8,8,20,.82); padding: 16px; }
-  .overlay.hidden { display: none; }
-  .panel { width: 100%; max-width: 380px; background: #16162b; border: 1px solid #2d2d55; border-radius: 20px;
-    padding: 22px; text-align: center; max-height: 94vh; overflow-y: auto; }
-  h1 { margin: 0 0 4px; font-size: 34px; color: #ff4d6d; letter-spacing: 1px; }
-  h2 { margin: 0 0 8px; font-size: 26px; }
-  p { margin: 6px 0 14px; color: #b9b9d6; font-size: 15px; line-height: 1.6; }
-  button { width: 100%; padding: 14px; margin-top: 8px; border: 0; border-radius: 12px; font-size: 18px;
+    background: rgba(8,8,20,.86); padding: 14px; }
+  .panel { width: 100%; max-width: 390px; background: #16162b; border: 1px solid #2d2d55; border-radius: 20px;
+    padding: 20px; text-align: center; max-height: 96vh; overflow-y: auto; touch-action: pan-y; }
+  h1 { margin: 0 0 4px; font-size: 32px; color: #ff4d6d; letter-spacing: 1px; }
+  h2 { margin: 14px 0 8px; font-size: 22px; }
+  p { margin: 6px 0 12px; color: #b9b9d6; font-size: 14px; line-height: 1.6; }
+  button { width: 100%; padding: 13px; margin-top: 8px; border: 0; border-radius: 12px; font-size: 17px;
     font-weight: 700; color: #fff; background: #ff4d6d; cursor: pointer; }
   button.alt { background: #2d2d55; }
+  button.sm { width: auto; padding: 12px 18px; margin: 0; font-size: 15px; }
   button:disabled { opacity: .5; }
-  input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #2d2d55; background: #0b0b17;
-    color: #fff; font-size: 17px; text-align: center; }
+  input[type=text], input:not([type]) { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #2d2d55;
+    background: #0b0b17; color: #fff; font-size: 16px; text-align: center; user-select: text; -webkit-user-select: text; }
+  .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .card { background: #1d1d3a; border-radius: 16px; padding: 14px; margin: 10px 0; }
+  .avatar { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 3px solid #4cc9f0;
+    background: #0b0b17; display: block; margin: 0 auto 10px; }
+  .mini { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; margin-inline-end: 8px; background: #0b0b17; }
   ol { list-style: none; counter-reset: n; margin: 10px 0 0; padding: 0; text-align: right; }
-  ol li { counter-increment: n; display: flex; justify-content: space-between; padding: 8px 12px;
-    background: #1d1d3a; border-radius: 10px; margin-bottom: 6px; font-size: 16px; }
+  ol li { counter-increment: n; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
+    background: #1d1d3a; border-radius: 10px; margin-bottom: 6px; font-size: 15px; }
   ol li::before { content: counter(n); color: #ff4d6d; font-weight: 800; margin-inline-end: 10px; }
   ol li span:first-of-type { flex: 1; }
   .big { font-size: 46px; font-weight: 900; color: #ffd166; margin: 4px 0; }
-  .small { font-size: 13px; color: #8888aa; }
+  .code { font-size: 54px; font-weight: 900; letter-spacing: 10px; color: #ffd166; direction: ltr; margin: 4px 0 6px; }
+  .small { font-size: 13px; color: #8888aa; margin-top: 6px; min-height: 18px; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="hud"><div>النتيجة: <span id="score">0</span></div><div>الأفضل: <span id="best">0</span></div></div>
+<div id="rank" class="hidden"></div>
 <div id="banner">فوضى!</div>
+<div id="info"></div>
 
+<!-- القائمة الرئيسية -->
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>DODGE CHAOS</h1>
-    <p>حرّك إصبعك (أو الماوس، أو الأسهم) لتتجنب الكرات الساقطة. كل ما صمدت أكثر، زادت الفوضى!</p>
-    <button id="startBtn">ابدأ اللعب</button>
-    <h2 style="margin-top:20px">🏆 المتصدرون</h2>
+    <p>حرّك إصبعك لتتجنب الكرات الساقطة. العب لوحدك أو مع أصدقائك في غرفة بكود.</p>
+
+    <div class="card">
+      <img id="avatarPrev" class="avatar" alt="">
+      <input id="nameInput" maxlength="12" placeholder="اسمك في اللعبة">
+      <div class="row">
+        <input id="robloxInput" maxlength="30" placeholder="اسم حسابك في روبلوكس">
+        <button id="robloxBtn" class="sm">جلب</button>
+      </div>
+      <button id="pickBtn" class="alt">أو اختر صورة من جهازك</button>
+      <input type="file" id="fileInput" accept="image/*" class="hidden">
+      <div class="small" id="charMsg"></div>
+    </div>
+
+    <button id="soloBtn">لعب فردي</button>
+    <button id="createBtn" class="alt">إنشاء غرفة</button>
+    <div class="row">
+      <input id="codeInput" maxlength="4" placeholder="كود الغرفة" style="text-transform:uppercase">
+      <button id="joinBtn" class="sm">دخول</button>
+    </div>
+    <div class="small" id="netMsg"></div>
+
+    <h2>🏆 المتصدرون (فردي)</h2>
     <ol id="board1"><li>جاري التحميل...</li></ol>
   </div>
 </div>
 
+<!-- اللوبي -->
+<div id="lobby" class="overlay hidden">
+  <div class="panel">
+    <div class="small">كود الغرفة (شاركه مع أصدقائك)</div>
+    <div class="code" id="roomCode">----</div>
+    <button id="copyBtn" class="alt">نسخ الكود</button>
+    <h2>اللاعبون</h2>
+    <ol id="plist"></ol>
+    <button id="startRoomBtn">ابدأ اللعبة</button>
+    <div class="small" id="lobbyMsg"></div>
+    <button id="leaveBtn" class="alt">خروج من الغرفة</button>
+  </div>
+</div>
+
+<!-- نهاية اللعب الفردي -->
 <div id="over" class="overlay hidden">
   <div class="panel">
     <h2>خسرت! 💥</h2>
     <div class="big" id="finalScore">0</div>
-    <input id="nameInput" maxlength="12" placeholder="اكتب اسمك">
+    <input id="saveName" maxlength="12" placeholder="اكتب اسمك">
     <button id="saveBtn">احفظ نتيجتي</button>
     <ol id="board2"></ol>
     <button id="againBtn" class="alt">العب مرة أخرى</button>
+    <button id="menuBtn" class="alt">القائمة الرئيسية</button>
     <div class="small" id="msg"></div>
+  </div>
+</div>
+
+<!-- نتائج الغرفة -->
+<div id="results" class="overlay hidden">
+  <div class="panel">
+    <h2>🏁 نتائج الجولة</h2>
+    <ol id="rlist"></ol>
+    <button id="nextRoundBtn">جولة جديدة</button>
+    <div class="small hidden" id="waitHost">بانتظار المضيف ليبدأ جولة جديدة...</div>
+    <button id="leaveBtn2" class="alt">خروج من الغرفة</button>
   </div>
 </div>
 
@@ -68,7 +129,9 @@
 // ================= Firebase =================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
-import { getFirestore, collection, addDoc, getDocs, query, orderBy, limit, serverTimestamp }
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, addDoc, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc,
+  onSnapshot, query, orderBy, limit, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -83,8 +146,134 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+const auth = getAuth(app);
 isSupported().then(ok => { if (ok) getAnalytics(app); }).catch(() => {});
 
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ================= الملف الشخصي والشخصية =================
+const profile = {
+  name: localStorage.getItem("dc_name") || "",
+  avatar: localStorage.getItem("dc_avatar") || "",
+  roblox: localStorage.getItem("dc_roblox") || ""
+};
+function saveProfile() {
+  try {
+    localStorage.setItem("dc_name", profile.name);
+    localStorage.setItem("dc_avatar", profile.avatar);
+    localStorage.setItem("dc_roblox", profile.roblox);
+  } catch (e) {}
+}
+
+// نسمح فقط بصور data: صغيرة أو روابط صور روبلوكس الرسمية
+function validAvatar(s) {
+  if (typeof s !== "string" || !s) return false;
+  if (s.startsWith("data:image/")) return s.length < 30000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s);
+  return s.length < 500 && /^https:\/\/[\w.-]+\.rbxcdn\.com\//.test(s);
+}
+const DEFAULT_AVATAR = "data:image/svg+xml;utf8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#4cc9f0"/>' +
+  '<circle cx="35" cy="42" r="6" fill="#0b0b17"/><circle cx="65" cy="42" r="6" fill="#0b0b17"/>' +
+  '<path d="M30 65 Q50 82 70 65" stroke="#0b0b17" stroke-width="6" fill="none" stroke-linecap="round"/></svg>');
+
+const imgs = {};
+function getImg(src) {
+  if (!validAvatar(src)) return null;
+  let e = imgs[src];
+  if (!e) { const im = new Image(); e = { im, ok: false }; im.onload = () => { e.ok = true; }; im.src = src; imgs[src] = e; }
+  return e.ok ? e.im : null;
+}
+function safeSrc(s) { return validAvatar(s) ? s : DEFAULT_AVATAR; }
+
+function refreshProfileUI() {
+  $("avatarPrev").src = safeSrc(profile.avatar);
+  $("nameInput").value = profile.name;
+  $("robloxInput").value = profile.roblox;
+}
+
+function loadImage(src, cors) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    if (cors) im.crossOrigin = "anonymous";
+    im.onload = () => res(im); im.onerror = rej; im.src = src;
+  });
+}
+function toSmall(im) {
+  const c = document.createElement("canvas"); c.width = c.height = 96;
+  const x = c.getContext("2d");
+  x.fillStyle = "#2d2d55"; x.fillRect(0, 0, 96, 96);
+  const s = Math.min(im.width, im.height);
+  x.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 96, 96);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+// جلب صورة حساب روبلوكس عبر roproxy (وسيط مجتمعي يسمح بـ CORS)
+async function fetchRoblox(name) {
+  let id = null;
+  try {
+    const r = await fetch("https://users.roproxy.com/v1/usernames/users", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ usernames: [name], excludeBannedUsers: true })
+    });
+    const j = await r.json();
+    id = j.data && j.data[0] && j.data[0].id;
+  } catch (e) {}
+  if (!id) {
+    const r = await fetch("https://users.roproxy.com/v1/users/search?keyword=" + encodeURIComponent(name) + "&limit=10");
+    const j = await r.json();
+    const m = (j.data || []).find(u => u.name.toLowerCase() === name.toLowerCase());
+    id = m && m.id;
+  }
+  if (!id) throw new Error("notfound");
+  let url = null;
+  for (let i = 0; i < 3 && !url; i++) {
+    const r = await fetch("https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=" + id + "&size=150x150&format=Png&isCircular=false");
+    const j = await r.json();
+    const d = j.data && j.data[0];
+    if (d && d.imageUrl) url = d.imageUrl; else await sleep(1000);
+  }
+  if (!url) throw new Error("nothumb");
+  try { return toSmall(await loadImage(url, true)); }
+  catch (e) { if (validAvatar(url)) return url; throw new Error("noimg"); }
+}
+
+$("nameInput").addEventListener("input", e => { profile.name = e.target.value.trim().slice(0, 12); saveProfile(); });
+
+$("robloxBtn").addEventListener("click", async () => {
+  const name = $("robloxInput").value.trim();
+  if (!name) { $("charMsg").textContent = "اكتب اسم حسابك في روبلوكس"; return; }
+  $("robloxBtn").disabled = true; $("charMsg").textContent = "جاري الجلب...";
+  try {
+    profile.avatar = await fetchRoblox(name);
+    profile.roblox = name; saveProfile(); refreshProfileUI();
+    $("charMsg").textContent = "تم ✅ صارت شخصيتك صورة حسابك";
+  } catch (e) {
+    console.error(e);
+    $("charMsg").textContent = e.message === "notfound"
+      ? "ما لقيت هذا الحساب، تأكد من الاسم"
+      : "تعذّر الاتصال بروبلوكس الآن. جرّب لاحقًا أو اختر صورة من جهازك.";
+  }
+  $("robloxBtn").disabled = false;
+});
+
+$("pickBtn").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fr = new FileReader();
+  fr.onload = async () => {
+    try {
+      profile.avatar = toSmall(await loadImage(fr.result, false));
+      saveProfile(); refreshProfileUI();
+      $("charMsg").textContent = "تم ✅ حفظت صورتك";
+    } catch (err) { $("charMsg").textContent = "تعذّر قراءة الصورة"; }
+  };
+  fr.readAsDataURL(f);
+  e.target.value = "";
+});
+
+// ================= لوحة المتصدرين (فردي) =================
 async function loadBoard(el) {
   el.innerHTML = "<li>جاري التحميل...</li>";
   try {
@@ -97,58 +286,56 @@ async function loadBoard(el) {
       const li = document.createElement("li");
       const a = document.createElement("span"); a.textContent = name;
       const b = document.createElement("span"); b.textContent = score;
-      li.append(a, b);
-      el.appendChild(li);
+      li.append(a, b); el.appendChild(li);
     });
-  } catch (e) {
-    console.error(e);
-    el.innerHTML = "<li>تعذّر تحميل اللوحة</li>";
-  }
+  } catch (e) { console.error(e); el.innerHTML = "<li>تعذّر تحميل اللوحة</li>"; }
 }
 
-async function saveScore(name, score) {
-  await addDoc(collection(db, "scores"), { name, score, createdAt: serverTimestamp() });
-}
-
-// ================= Game =================
-const cv = document.getElementById("c"), ctx = cv.getContext("2d");
-const $ = id => document.getElementById(id);
-let W, H, DPR;
+// ================= اللعبة (عالم ثابت 400×700 ليتطابق عند الجميع) =================
+const WW = 400, WH = 700, PY = 630, R = 17, STEP = 1 / 60;
+const cv = $("c"), ctx = cv.getContext("2d");
+let W, H, DPR, scale = 1, offX = 0, offY = 0;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight;
   cv.width = W * DPR; cv.height = H * DPR;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  scale = Math.min(W / WW, H / WH);
+  offX = (W - WW * scale) / 2; offY = (H - WH * scale) / 2;
 }
 addEventListener("resize", resize); resize();
 
-let state = "menu";
-let player, obs, parts, score, time, spawnT, chaosT, bannerT, targetX, keys = {};
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+let phase = "menu";           // menu | lobby | count | play | spectate | over | results
+let mode = "solo";            // solo | multi
+let player = { x: WW / 2 }, obs = [], parts = [];
+let time = 0, score = 0, spawnT = 0, chaosT = 8, bannerT = 0, targetX = WW / 2, cd = 0, acc = 0;
+let rng = Math.random, keys = {};
 let best = Number(localStorage.getItem("dc_best") || 0);
 $("best").textContent = best;
-$("nameInput").value = localStorage.getItem("dc_name") || "";
 
-function reset() {
-  player = { x: W / 2, y: H - 90, r: 15 };
-  targetX = W / 2;
-  obs = []; parts = [];
-  score = 0; time = 0; spawnT = 0; chaosT = 8; bannerT = 0;
-}
+function setInfo(t) { $("info").textContent = t; }
 
 function spawn(side) {
   const diff = 1 + time / 25;
-  const r = 9 + Math.random() * 18;
-  const o = { r, hue: Math.floor(Math.random() * 360), rot: 0 };
-  if (side) { // فوضى: من الجوانب
-    o.x = side === "L" ? -r : W + r;
-    o.y = Math.random() * H * 0.6;
-    o.vx = (side === "L" ? 1 : -1) * (160 + Math.random() * 120) * diff * 0.7;
-    o.vy = 60 + Math.random() * 80;
+  const r = 9 + rng() * 18;
+  const o = { r, hue: Math.floor(rng() * 360), rot: 0 };
+  if (side) {
+    o.x = side === "L" ? -r : WW + r;
+    o.y = rng() * WH * 0.6;
+    o.vx = (side === "L" ? 1 : -1) * (160 + rng() * 120) * diff * 0.7;
+    o.vy = 60 + rng() * 80;
   } else {
-    o.x = Math.random() * W;
-    o.y = -r;
-    o.vx = (Math.random() - 0.5) * 80 * diff;
-    o.vy = (130 + Math.random() * 110) * Math.min(diff, 3);
+    o.x = rng() * WW; o.y = -r;
+    o.vx = (rng() - 0.5) * 80 * diff;
+    o.vy = (130 + rng() * 110) * Math.min(diff, 3);
   }
   obs.push(o);
 }
@@ -160,49 +347,63 @@ function explode(x, y) {
   }
 }
 
-function update(dt) {
-  time += dt; score = Math.floor(time * 10);
-  // حركة اللاعب
-  const k = (keys.ArrowLeft || keys.a ? -1 : 0) + (keys.ArrowRight || keys.d ? 1 : 0);
-  if (k) targetX += k * 520 * dt;
-  targetX = Math.max(player.r, Math.min(W - player.r, targetX));
-  player.x += (targetX - player.x) * Math.min(1, dt * 18);
-
-  // توليد العقبات
-  spawnT -= dt;
-  if (spawnT <= 0) { spawn(); spawnT = Math.max(0.12, 0.65 - time * 0.01); }
-
-  // حدث الفوضى
-  chaosT -= dt;
-  if (chaosT <= 0) {
-    chaosT = 10 + Math.random() * 4;
-    bannerT = 1.5;
-    for (let i = 0; i < 8; i++) { spawn(Math.random() < 0.5 ? "L" : "R"); }
-    for (let i = 0; i < 5; i++) { spawn(); }
+function step() {
+  time += STEP;
+  if (phase === "play") {
+    const k = (keys.ArrowLeft || keys.a ? -1 : 0) + (keys.ArrowRight || keys.d ? 1 : 0);
+    if (k) targetX += k * 380 * STEP;
+    targetX = clamp(targetX, R, WW - R);
+    player.x += (targetX - player.x) * Math.min(1, STEP * 18);
+    score = Math.floor(time * 10);
   }
-  if (bannerT > 0) { bannerT -= dt; $("banner").style.opacity = bannerT > 0 ? 1 : 0; }
-
-  // تحديث العقبات + التصادم
+  spawnT -= STEP;
+  if (spawnT <= 0) { spawn(); spawnT = Math.max(0.12, 0.65 - time * 0.01); }
+  chaosT -= STEP;
+  if (chaosT <= 0) {
+    chaosT = 10 + rng() * 4;
+    bannerT = 1.5;
+    for (let i = 0; i < 8; i++) spawn(rng() < 0.5 ? "L" : "R");
+    for (let i = 0; i < 5; i++) spawn();
+  }
+  if (bannerT > 0) bannerT -= STEP;
   for (let i = obs.length - 1; i >= 0; i--) {
     const o = obs[i];
-    o.x += o.vx * dt; o.y += o.vy * dt; o.rot += dt * 3;
-    if (o.y - o.r > H + 20 || o.x < -80 || o.x > W + 80) { obs.splice(i, 1); continue; }
-    const dx = o.x - player.x, dy = o.y - player.y;
-    if (dx * dx + dy * dy < (o.r + player.r * 0.8) ** 2) { gameOver(); return; }
+    o.x += o.vx * STEP; o.y += o.vy * STEP; o.rot += STEP * 3;
+    if (o.y - o.r > WH + 20 || o.x < -80 || o.x > WW + 80) { obs.splice(i, 1); continue; }
+    if (phase === "play") {
+      const dx = o.x - player.x, dy = o.y - PY;
+      if (dx * dx + dy * dy < (o.r + R * 0.8) ** 2) die();
+    }
   }
-  $("score").textContent = score;
 }
 
-function draw() {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#0b0b17"); g.addColorStop(1, "#1b1030");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+function hueOf(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 
-  if (state === "play" || state === "over") {
+function drawChar(x, y, r, src, hue, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  const im = getImg(src);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283);
+  if (im) { ctx.save(); ctx.clip(); ctx.drawImage(im, x - r, y - r, r * 2, r * 2); ctx.restore(); }
+  else { ctx.fillStyle = "hsl(" + hue + " 80% 60%)"; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+
+function draw(dt) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = "#07070f"; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(DPR * scale, 0, 0, DPR * scale, DPR * offX, DPR * offY);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, WW, WH); ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, 0, WH);
+  g.addColorStop(0, "#0b0b17"); g.addColorStop(1, "#1b1030");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, WW, WH);
+
+  if (phase === "count" || phase === "play" || phase === "spectate" || phase === "over") {
     for (const o of obs) {
-      ctx.save();
-      ctx.translate(o.x, o.y); ctx.rotate(o.rot);
-      ctx.fillStyle = `hsl(${o.hue} 90% 60%)`;
+      ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+      ctx.fillStyle = "hsl(" + o.hue + " 90% 60%)";
       ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
@@ -212,73 +413,106 @@ function draw() {
       ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
-    if (state === "play") {
-      ctx.fillStyle = "#4cc9f0";
-      ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, 6.283); ctx.fill();
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+    // اللاعبون الآخرون
+    if (mode === "multi") {
+      ctx.textAlign = "center"; ctx.font = "bold 11px system-ui";
+      for (const id in players) {
+        const p = players[id];
+        if (id === myUid || !p.alive || p.round !== localRound) continue;
+        p.dx += (p.x - p.dx) * Math.min(1, dt * 8);
+        drawChar(p.dx, PY, R, p.avatar, hueOf(id), 0.55);
+        ctx.fillStyle = "rgba(255,255,255,.85)";
+        ctx.fillText(p.name, p.dx, PY - R - 6);
+      }
+    }
+    if (phase === "play" || phase === "count") {
+      drawChar(player.x, PY, R, profile.avatar, 195, 1);
+      if (mode === "multi") {
+        ctx.textAlign = "center"; ctx.font = "bold 11px system-ui"; ctx.fillStyle = "#ffd166";
+        ctx.fillText("أنت", player.x, PY - R - 6);
+      }
     }
     for (const p of parts) {
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.fillStyle = "#ffd166";
-      ctx.fillRect(p.x, p.y, 4, 4);
+      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = "#ffd166"; ctx.fillRect(p.x, p.y, 4, 4);
     }
     ctx.globalAlpha = 1;
+    if (phase === "count") {
+      ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = "900 110px system-ui";
+      ctx.fillText(String(Math.max(1, Math.ceil(cd))), WW / 2, WH / 2);
+    }
   }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,.15)"; ctx.lineWidth = 2 / scale; ctx.strokeRect(0, 0, WW, WH);
 }
 
 let last = performance.now();
-function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (state === "play") update(dt);
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (phase === "count") {
+    cd -= dt;
+    if (cd <= 0) { phase = "play"; acc = 0; setInfo(""); }
+  } else if (phase === "play" || phase === "spectate") {
+    acc += dt; let n = 0;
+    while (acc >= STEP && n < 8) {
+      step(); acc -= STEP; n++;
+      if (phase !== "play" && phase !== "spectate") break;
+    }
+  }
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 1.2;
     if (p.life <= 0) parts.splice(i, 1);
   }
-  draw();
-  requestAnimationFrame(loop);
+  $("score").textContent = score;
+  $("banner").style.opacity = bannerT > 0 && (phase === "play" || phase === "spectate") ? 1 : 0;
+  draw(dt);
+  requestAnimationFrame(frame);
 }
 
-function startGame() {
-  reset(); state = "play";
-  $("menu").classList.add("hidden"); $("over").classList.add("hidden");
-  $("score").textContent = 0; $("banner").style.opacity = 0;
+// ================= الشاشات =================
+const screens = ["menu", "lobby", "over", "results"];
+function show(id) {
+  screens.forEach(s => $(s).classList.toggle("hidden", s !== id));
+  $("rank").classList.toggle("hidden", !(id === null && mode === "multi"));
 }
 
-function gameOver() {
-  state = "over";
-  explode(player.x, player.y);
-  if (score > best) { best = score; localStorage.setItem("dc_best", best); $("best").textContent = best; }
-  $("finalScore").textContent = score;
-  $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
-  $("msg").textContent = "";
-  $("board2").innerHTML = "";
-  setTimeout(() => { $("over").classList.remove("hidden"); loadBoard($("board2")); }, 600);
+function startGame(seed, multi) {
+  mode = multi ? "multi" : "solo";
+  rng = mulberry32(seed);
+  obs = []; parts = [];
+  time = 0; score = 0; spawnT = 0; chaosT = 8; bannerT = 0; acc = 0;
+  player = { x: WW / 2 }; targetX = WW / 2;
+  $("score").textContent = 0; setInfo("");
+  show(null);
+  if (multi) {
+    roundEnded = false; cd = 3; phase = "count";
+    updateDoc(myDocRef(), { alive: true, score: 0, round: localRound, x: WW / 2, ts: Date.now() }).catch(() => {});
+    lastSent = { x: -1, t: Date.now() };
+    renderRank();
+  } else { phase = "play"; }
 }
 
-// ================= الأزرار والتحكم =================
-$("startBtn").addEventListener("click", startGame);
-$("againBtn").addEventListener("click", startGame);
-
-$("saveBtn").addEventListener("click", async () => {
-  const name = $("nameInput").value.trim().slice(0, 12);
-  if (!name) { $("msg").textContent = "اكتب اسمك أولاً"; return; }
-  $("saveBtn").disabled = true; $("saveBtn").textContent = "جاري الحفظ...";
-  try {
-    localStorage.setItem("dc_name", name);
-    await saveScore(name, score);
-    $("saveBtn").textContent = "تم الحفظ ✅";
-    loadBoard($("board2"));
-  } catch (e) {
-    console.error(e);
+function die() {
+  explode(player.x, PY);
+  if (score > best) { best = score; try { localStorage.setItem("dc_best", best); } catch (e) {} $("best").textContent = best; }
+  if (mode === "multi") {
+    phase = "spectate";
+    setInfo("خسرت! تتفرج على بقية اللاعبين 👀");
+    updateDoc(myDocRef(), { alive: false, score, ts: Date.now() }).catch(() => {});
+  } else {
+    phase = "over";
+    $("finalScore").textContent = score;
+    $("saveName").value = profile.name;
     $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
-    $("msg").textContent = "تعذّر الحفظ. تأكد من إنشاء Firestore وقواعد الأمان.";
+    $("msg").textContent = ""; $("board2").innerHTML = "";
+    setTimeout(() => { if (phase === "over") { show("over"); loadBoard($("board2")); } }, 600);
   }
-});
+}
 
+// ================= التحكم =================
 function pointer(e) {
-  if (state !== "play") return;
+  if (phase !== "play" && phase !== "count") return;
   const t = e.touches ? e.touches[0] : e;
-  targetX = t.clientX;
+  targetX = clamp((t.clientX - offX) / scale, R, WW - R);
 }
 cv.addEventListener("touchstart", pointer, { passive: true });
 cv.addEventListener("touchmove", pointer, { passive: true });
@@ -286,9 +520,250 @@ cv.addEventListener("mousemove", pointer);
 addEventListener("keydown", e => { keys[e.key] = true; });
 addEventListener("keyup", e => { keys[e.key] = false; });
 
-reset();
+// ================= فردي =================
+$("soloBtn").addEventListener("click", () => startGame(Math.floor(Math.random() * 2147483647), false));
+$("againBtn").addEventListener("click", () => startGame(Math.floor(Math.random() * 2147483647), false));
+$("menuBtn").addEventListener("click", () => { phase = "menu"; show("menu"); loadBoard($("board1")); });
+
+$("saveBtn").addEventListener("click", async () => {
+  const name = $("saveName").value.trim().slice(0, 12);
+  if (!name) { $("msg").textContent = "اكتب اسمك أولاً"; return; }
+  $("saveBtn").disabled = true; $("saveBtn").textContent = "جاري الحفظ...";
+  try {
+    profile.name = name; saveProfile();
+    await addDoc(collection(db, "scores"), { name, score, createdAt: serverTimestamp() });
+    $("saveBtn").textContent = "تم الحفظ ✅";
+    loadBoard($("board2"));
+  } catch (e) {
+    console.error(e);
+    $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
+    $("msg").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore.";
+  }
+});
+
+// ================= الغرف (متعدد اللاعبين) =================
+let myUid = null, roomCode = null, roomRef = null, roomData = null, isHost = false;
+let players = {}, localRound = 0, roundEnded = false;
+let unsubRoom = null, unsubPlayers = null, netTimer = null, lastSent = { x: -1, t: 0 };
+const MAX_PLAYERS = 8, STALE_MS = 20000;
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+const myDocRef = () => doc(db, "rooms", roomCode, "players", myUid);
+function genCode() { let c = ""; for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; }
+function netMsg(t) { $("netMsg").textContent = t; }
+
+function friendlyError(e) {
+  const c = (e && (e.code || e.message)) || "";
+  if (String(c).includes("auth/operation-not-allowed") || String(c).includes("auth/admin-restricted"))
+    return "فعّل الدخول المجهول (Anonymous) من Firebase ← Authentication ← Sign-in method.";
+  if (String(c).includes("permission-denied"))
+    return "قواعد Firestore ما اتحدثت بعد. حدّثها بالقواعد الجديدة وانشرها.";
+  return typeof e === "string" ? e : (e && e.message) || "حصل خطأ، جرّب مرة ثانية.";
+}
+
+async function ensureAuth() {
+  if (auth.currentUser) return auth.currentUser.uid;
+  const c = await signInAnonymously(auth);
+  return c.user.uid;
+}
+
+async function joinAsPlayer(code) {
+  await setDoc(doc(db, "rooms", code, "players", myUid), {
+    name: profile.name || "لاعب",
+    avatar: validAvatar(profile.avatar) ? profile.avatar : "",
+    x: WW / 2, alive: false, score: 0, round: -1, ts: Date.now()
+  });
+}
+
+function listen(code) {
+  roomCode = code; roomRef = doc(db, "rooms", code);
+  players = {}; roundEnded = false; localRound = 0;
+  unsubRoom = onSnapshot(roomRef, s => {
+    if (!s.exists()) { leaveLocal("الغرفة ما عادت موجودة"); return; }
+    roomData = s.data(); isHost = roomData.host === myUid; onRoom();
+  }, e => { console.error(e); leaveLocal(friendlyError(e)); });
+  unsubPlayers = onSnapshot(collection(roomRef, "players"), s => {
+    const prev = players; players = {}; const now = Date.now();
+    s.forEach(d => {
+      const p = d.data();
+      if (d.id !== myUid && now - (p.ts || 0) > STALE_MS) return;
+      const x = clamp(Number(p.x) || WW / 2, 0, WW);
+      players[d.id] = {
+        id: d.id, name: String(p.name || "لاعب").slice(0, 12), avatar: validAvatar(p.avatar) ? p.avatar : "",
+        x, dx: prev[d.id] ? prev[d.id].dx : x, alive: !!p.alive, score: Number(p.score) || 0, round: p.round
+      };
+    });
+    onPlayers();
+  }, e => console.error(e));
+  netTimer = setInterval(netTick, 250);
+  phase = "lobby"; mode = "multi";
+  $("roomCode").textContent = code;
+  show("lobby");
+}
+
+function netTick() {
+  if (!roomCode) return;
+  const now = Date.now();
+  if (phase === "play") {
+    const x = Math.round(player.x);
+    if (x !== lastSent.x || now - lastSent.t > 2000) {
+      lastSent = { x, t: now };
+      updateDoc(myDocRef(), { x, score, ts: now }).catch(() => {});
+    }
+  } else if (now - lastSent.t > 5000) {
+    lastSent.t = now;
+    updateDoc(myDocRef(), { ts: now }).catch(() => {});
+  }
+}
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+
+function playerRow(p, extra) {
+  const li = el("li");
+  const im = el("img", undefined, "mini"); im.src = safeSrc(p.avatar); im.alt = "";
+  li.append(im, el("span", p.name + (extra || "")), el("span", p.score !== undefined && extra !== undefined ? "" : ""));
+  return li;
+}
+
+function renderLobby() {
+  const ol = $("plist"); ol.innerHTML = "";
+  Object.values(players).forEach(p => {
+    const li = el("li");
+    const im = el("img", undefined, "mini"); im.src = safeSrc(p.avatar); im.alt = "";
+    li.append(im, el("span", p.name + (roomData && p.id === roomData.host ? " 👑" : "") + (p.id === myUid ? " (أنت)" : "")));
+    ol.appendChild(li);
+  });
+  $("startRoomBtn").classList.toggle("hidden", !isHost);
+  $("lobbyMsg").textContent = isHost ? "اضغط ابدأ لما يجتمع الجميع." : "بانتظار المضيف ليبدأ اللعبة...";
+}
+
+function renderRank() {
+  const arr = Object.values(players).filter(p => p.round === localRound)
+    .sort((a, b) => (b.alive - a.alive) || (b.score - a.score));
+  const box = $("rank"); box.innerHTML = "";
+  arr.forEach(p => box.appendChild(el("div", (p.alive ? "🟢 " : "💀 ") + p.name + " · " + p.score)));
+}
+
+function renderResults() {
+  const arr = Object.values(players).filter(p => p.round === localRound).sort((a, b) => b.score - a.score);
+  const ol = $("rlist"); ol.innerHTML = "";
+  arr.forEach((p, i) => {
+    const li = el("li");
+    const im = el("img", undefined, "mini"); im.src = safeSrc(p.avatar); im.alt = "";
+    li.append(im, el("span", (i === 0 ? "👑 " : "") + p.name + (p.id === myUid ? " (أنت)" : "")), el("span", String(p.score)));
+    ol.appendChild(li);
+  });
+  $("nextRoundBtn").classList.toggle("hidden", !isHost);
+  $("waitHost").classList.toggle("hidden", isHost);
+}
+
+function onRoom() {
+  if ((phase === "lobby" || phase === "results") && roomData.state === "playing" && roomData.round > localRound) {
+    localRound = roomData.round;
+    startGame(roomData.seed, true);
+    return;
+  }
+  if (phase === "lobby") renderLobby();
+  if (phase === "results") renderResults();
+}
+
+function onPlayers() {
+  if (phase === "lobby") renderLobby();
+  if (phase === "count" || phase === "play" || phase === "spectate") renderRank();
+  if ((phase === "play" || phase === "spectate") && !roundEnded) {
+    const arr = Object.values(players);
+    if (arr.length && arr.every(p => p.round === localRound && !p.alive)) endRound();
+  }
+  if (phase === "results") renderResults();
+}
+
+function endRound() {
+  roundEnded = true; phase = "results";
+  setInfo(""); show("results"); renderResults();
+  if (isHost) updateDoc(roomRef, { state: "lobby" }).catch(() => {});
+}
+
+function cleanupRoom() {
+  if (unsubRoom) unsubRoom(); if (unsubPlayers) unsubPlayers();
+  unsubRoom = unsubPlayers = null;
+  if (netTimer) clearInterval(netTimer); netTimer = null;
+  roomCode = null; roomRef = null; roomData = null; players = {}; isHost = false;
+}
+
+function leaveLocal(message) {
+  cleanupRoom();
+  mode = "solo"; phase = "menu"; setInfo("");
+  show("menu"); netMsg(message || ""); loadBoard($("board1"));
+}
+
+async function leaveRoom() {
+  try {
+    if (isHost) {
+      const others = Object.values(players).filter(p => p.id !== myUid);
+      if (others.length) await updateDoc(roomRef, { host: others[0].id });
+    }
+    await deleteDoc(myDocRef());
+  } catch (e) { console.error(e); }
+  leaveLocal("");
+}
+
+let busy = false;
+async function withBusy(fn) {
+  if (busy) return; busy = true; netMsg("");
+  try { await fn(); } catch (e) { console.error(e); netMsg(friendlyError(e)); }
+  busy = false;
+}
+
+$("createBtn").addEventListener("click", () => withBusy(async () => {
+  netMsg("جاري إنشاء الغرفة...");
+  myUid = await ensureAuth();
+  let code = null;
+  for (let i = 0; i < 6; i++) {
+    const c = genCode();
+    const s = await getDoc(doc(db, "rooms", c));
+    if (!s.exists()) { code = c; break; }
+  }
+  if (!code) throw "تعذّر إيجاد كود فاضي، جرّب مرة ثانية.";
+  await setDoc(doc(db, "rooms", code), { host: myUid, state: "lobby", round: 0, seed: 0, createdAt: serverTimestamp() });
+  await joinAsPlayer(code);
+  netMsg(""); listen(code);
+}));
+
+$("joinBtn").addEventListener("click", () => withBusy(async () => {
+  const code = $("codeInput").value.trim().toUpperCase();
+  if (code.length !== 4) throw "اكتب كود الغرفة (4 خانات).";
+  netMsg("جاري الدخول...");
+  myUid = await ensureAuth();
+  const s = await getDoc(doc(db, "rooms", code));
+  if (!s.exists()) throw "ما في غرفة بهذا الكود.";
+  if (s.data().state === "playing") throw "اللعبة بدأت في هذه الغرفة، انتظر الجولة القادمة.";
+  const ps = await getDocs(collection(db, "rooms", code, "players"));
+  const now = Date.now();
+  const active = ps.docs.filter(d => d.id === myUid || now - (d.data().ts || 0) < STALE_MS);
+  if (active.length >= MAX_PLAYERS && !active.some(d => d.id === myUid)) throw "الغرفة ممتلئة (الحد 8 لاعبين).";
+  await joinAsPlayer(code);
+  netMsg(""); listen(code);
+}));
+
+async function hostStartRound() {
+  if (!isHost || !roomData) return;
+  try {
+    await updateDoc(roomRef, { state: "playing", round: (roomData.round || 0) + 1, seed: Math.floor(Math.random() * 2147483647) });
+  } catch (e) { console.error(e); $("lobbyMsg").textContent = friendlyError(e); }
+}
+$("startRoomBtn").addEventListener("click", hostStartRound);
+$("nextRoundBtn").addEventListener("click", hostStartRound);
+$("leaveBtn").addEventListener("click", leaveRoom);
+$("leaveBtn2").addEventListener("click", leaveRoom);
+$("copyBtn").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(roomCode); $("lobbyMsg").textContent = "تم نسخ الكود ✅"; }
+  catch (e) { $("lobbyMsg").textContent = "الكود: " + roomCode; }
+});
+
+// ================= تشغيل =================
+refreshProfileUI();
 loadBoard($("board1"));
-requestAnimationFrame(loop);
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
