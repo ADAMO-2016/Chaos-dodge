@@ -45,6 +45,17 @@
   .big { font-size: 46px; font-weight: 900; color: #ffd166; margin: 4px 0; }
   .code { font-size: 54px; font-weight: 900; letter-spacing: 10px; color: #ffd166; direction: ltr; margin: 4px 0 6px; }
   .small { font-size: 13px; color: #8888aa; margin-top: 6px; min-height: 18px; }
+  #rocketBtn { position: fixed; right: 14px; bottom: 24%; width: 84px; height: 84px; padding: 10px; margin: 0;
+    border-radius: 50%; border: 3px solid #ffd166; background-color: rgba(20,20,45,.78);
+    background-image: url(powerups.png); background-repeat: no-repeat; background-origin: content-box;
+    background-size: 300% 100%; background-position: 100% 50%;
+    box-shadow: 0 0 20px rgba(255,180,60,.7); touch-action: manipulation; }
+  #rocketBtn:active { transform: scale(.92); }
+  #rocketCount { direction: ltr; unicode-bidi: isolate; position: absolute; bottom: -8px; right: -8px; background: #ff4d6d; color: #fff; border-radius: 14px;
+    padding: 2px 8px; font-size: 16px; font-weight: 800; }
+  #toast { position: fixed; top: 34%; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: 800;
+    color: #fff; text-shadow: 0 2px 10px #000, 0 0 4px #000; opacity: 0; transition: opacity .3s;
+    pointer-events: none; padding: 0 16px; }
 </style>
 </head>
 <body>
@@ -54,12 +65,14 @@
 <div id="rank" class="hidden"></div>
 <div id="banner">فوضى!</div>
 <div id="info"></div>
+<div id="toast"></div>
+<button id="rocketBtn" class="hidden" aria-label="صاروخ"><span id="rocketCount"></span></button>
 
 <!-- القائمة الرئيسية -->
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>DODGE CHAOS</h1>
-    <p>حرّك إصبعك لتتجنب الصخور الساقطة. العب لوحدك أو مع أصدقائك في غرفة بكود.</p>
+    <p>حرّك إصبعك لتتجنب الصخور الساقطة. العب لوحدك أو مع أصدقائك في غرفة بكود.<br>كل 15 ثانية تنزل فقاعة قدرة: 🛡️ درع · ⏳ إبطاء · 🚀 صواريخ</p>
 
     <div class="card">
       <img id="avatarPrev" class="avatar" alt="">
@@ -163,6 +176,7 @@ function loadAsset(src) {
   return e;
 }
 const rockImg = loadAsset(ROCK_SRC), mountainImg = loadAsset(MOUNTAIN_SRC);
+const powImg = loadAsset("powerups.png"); // 3 أيقونات بالترتيب: إبطاء، درع، صاروخ (128px لكل واحدة)
 
 // ================= الملف الشخصي والشخصية =================
 const profile = {
@@ -329,6 +343,9 @@ let mode = "solo";            // solo | multi
 let player = { x: WW / 2 }, obs = [], parts = [];
 let time = 0, score = 0, spawnT = 0, chaosT = 8, bannerT = 0, targetX = WW / 2, cd = 0, acc = 0;
 let rng = Math.random, keys = {};
+// القدرات
+const POW_EVERY = 15, SHIELD_TIME = 3, SLOW_TIME = 5, SLOW_FACTOR = 0.4;
+let pows = [], rockets = [], powT = POW_EVERY, shieldT = 0, slowT = 0, charges = 0, toastTimer = null;
 let best = Number(localStorage.getItem("dc_best") || 0);
 $("best").textContent = best;
 
@@ -351,10 +368,78 @@ function spawn(side) {
   obs.push(o);
 }
 
-function explode(x, y) {
-  for (let i = 0; i < 30; i++) {
+function explode(x, y, col, n) {
+  n = n || 30;
+  for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.283, s = 80 + Math.random() * 260;
-    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1 });
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, c: col || "#ffd166" });
+  }
+}
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, 1800);
+}
+
+// ---------- القدرات ----------
+function collect(p) {
+  explode(p.x, p.y, "#bdf1ff", 18);
+  if (p.type === 0) { slowT = SLOW_TIME; toast("⏳ إبطاء الوقت! الصخور أبطأ " + SLOW_TIME + " ثواني"); }
+  else if (p.type === 1) { shieldT = SHIELD_TIME; toast("🛡️ درع! ما تتأذى من الصخور " + SHIELD_TIME + " ثواني"); }
+  else { charges = Math.min(6, charges + 2); toast("🚀 حصلت على صاروخين! اضغط زر الصاروخ"); }
+}
+
+function fireRocket() {
+  if (phase !== "play" || charges <= 0) return;
+  charges--;
+  rockets.push({ x: player.x, y: PY - R, vy: -640 });
+  explode(player.x, PY - R, "#ffb347", 8);
+}
+
+function blast(x, y) {
+  for (let j = obs.length - 1; j >= 0; j--) {
+    const o = obs[j], dx = o.x - x, dy = o.y - y;
+    if (dx * dx + dy * dy < (o.r + 42) ** 2) { explode(o.x, o.y, "#cfd6e6", 10); obs.splice(j, 1); }
+  }
+  explode(x, y, "#ff8c42", 22);
+}
+
+function updatePowers() {
+  if (shieldT > 0) shieldT = Math.max(0, shieldT - STEP);
+  if (slowT > 0) slowT = Math.max(0, slowT - STEP);
+  // فقاعة جديدة كل 15 ثانية (نفس التوقيت والنوع عند كل لاعبي الغرفة)
+  powT -= STEP;
+  if (powT <= 0) {
+    powT = POW_EVERY;
+    const type = Math.floor(rng() * 3), x0 = 40 + rng() * (WW - 80), ph = rng() * 6.283;
+    pows.push({ type, x0, x: x0, y: -34, r: 30, ph, t: 0 });
+  }
+  for (let i = pows.length - 1; i >= 0; i--) {
+    const p = pows[i];
+    p.t += STEP; p.y += 85 * STEP; p.x = clamp(p.x0 + Math.sin(p.t * 2 + p.ph) * 18, 34, WW - 34);
+    if (p.y > WH + 40) { pows.splice(i, 1); continue; }
+    if (phase === "play") {
+      const dx = p.x - player.x, dy = p.y - PY;
+      if (dx * dx + dy * dy < (p.r + R * 0.9) ** 2) { pows.splice(i, 1); collect(p); }
+    }
+  }
+  // الصواريخ: تصعد للأعلى مع توجيه خفيف نحو أقرب صخرة
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    let t = null, bd = 1e9;
+    for (const o of obs) {
+      if (o.y < r.y && Math.abs(o.x - r.x) < 110 && r.y - o.y < bd) { bd = r.y - o.y; t = o; }
+    }
+    if (t) r.x += (t.x - r.x) * Math.min(1, STEP * 7);
+    r.y += r.vy * STEP;
+    parts.push({ x: r.x, y: r.y + 12, vx: (Math.random() - 0.5) * 30, vy: 70, life: 0.5, c: "#ffb347" });
+    let hit = false;
+    for (const o of obs) {
+      const dx = o.x - r.x, dy = o.y - r.y;
+      if (dx * dx + dy * dy < (o.r + 12) ** 2) { hit = true; break; }
+    }
+    if (hit) { blast(r.x, r.y); rockets.splice(i, 1); continue; }
+    if (r.y < -30) rockets.splice(i, 1);
   }
 }
 
@@ -377,13 +462,18 @@ function step() {
     for (let i = 0; i < 5; i++) spawn();
   }
   if (bannerT > 0) bannerT -= STEP;
+  updatePowers();
   for (let i = obs.length - 1; i >= 0; i--) {
     const o = obs[i];
-    o.x += o.vx * STEP; o.y += o.vy * STEP; o.rot += STEP * 2.2 * (o.hue % 2 ? 1 : -1);
+    const sl = slowT > 0 ? SLOW_FACTOR : 1;
+    o.x += o.vx * STEP * sl; o.y += o.vy * STEP * sl; o.rot += STEP * 2.2 * sl * (o.hue % 2 ? 1 : -1);
     if (o.y - o.r > WH + 20 || o.x < -80 || o.x > WW + 80) { obs.splice(i, 1); continue; }
     if (phase === "play") {
       const dx = o.x - player.x, dy = o.y - PY;
-      if (dx * dx + dy * dy < (o.r + R * 0.8) ** 2) die();
+      if (dx * dx + dy * dy < (o.r + R * 0.8) ** 2) {
+        if (shieldT > 0) { explode(o.x, o.y, "#cfd6e6", 10); obs.splice(i, 1); }  // الدرع يكسر الصخرة
+        else die();
+      }
     }
   }
 }
@@ -399,6 +489,55 @@ function drawChar(x, y, r, src, hue, alpha) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283);
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
   ctx.restore();
+}
+
+function drawPows() {
+  const FALLBACK = ["⏳", "🛡️", "🚀"];
+  for (const p of pows) {
+    const r = p.r * (1 + Math.sin(p.t * 5) * 0.04);
+    ctx.save(); ctx.translate(p.x, p.y);
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    g.addColorStop(0, "rgba(255,255,255,.6)"); g.addColorStop(1, "rgba(120,200,255,.28)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = 2.5; ctx.stroke();
+    if (powImg.ok) {
+      const s = r * 1.15;
+      ctx.drawImage(powImg.im, p.type * 128, 0, 128, 128, -s / 2, -s / 2, s, s);
+    } else {
+      ctx.font = Math.round(r) + "px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(FALLBACK[p.type], 0, 2);
+    }
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.beginPath(); ctx.ellipse(-r * 0.42, -r * 0.5, r * 0.2, r * 0.1, -0.6, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawRockets() {
+  for (const r of rockets) {
+    ctx.save(); ctx.translate(r.x, r.y);
+    const f = 10 + Math.random() * 8;
+    ctx.fillStyle = "rgba(255,170,40,.95)";
+    ctx.beginPath(); ctx.moveTo(-4, 9); ctx.lineTo(0, 9 + f); ctx.lineTo(4, 9); ctx.fill();
+    ctx.fillStyle = "#e63946"; ctx.fillRect(-5, -14, 10, 24);
+    ctx.fillStyle = "#ffd166"; ctx.fillRect(-5, -4, 10, 4);
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.moveTo(-5, -14); ctx.lineTo(0, -25); ctx.lineTo(5, -14); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawBuffs() {
+  if (phase !== "play") return;
+  const list = [];
+  if (shieldT > 0) list.push({ i: 1, f: shieldT / SHIELD_TIME, c: "#4cc9f0" });
+  if (slowT > 0) list.push({ i: 0, f: slowT / SLOW_TIME, c: "#80ed99" });
+  list.forEach((b, k) => {
+    const cx = WW / 2 + (k - (list.length - 1) / 2) * 120, y = 58;
+    if (powImg.ok) ctx.drawImage(powImg.im, b.i * 128, 0, 128, 128, cx - 52, y - 15, 30, 30);
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(cx - 18, y - 4, 64, 9);
+    ctx.fillStyle = b.c; ctx.fillRect(cx - 18, y - 4, 64 * b.f, 9);
+  });
 }
 
 function draw(dt) {
@@ -418,6 +557,7 @@ function draw(dt) {
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, WW, WH); ctx.clip();
   ctx.fillStyle = "rgba(5,5,20,.12)"; ctx.fillRect(0, 0, WW, WH);
+  if (slowT > 0 && phase === "play") { ctx.fillStyle = "rgba(90,170,255,.16)"; ctx.fillRect(0, 0, WW, WH); }
 
   if (phase === "count" || phase === "play" || phase === "spectate" || phase === "over") {
     for (const o of obs) {
@@ -446,6 +586,11 @@ function draw(dt) {
     }
     if (phase === "play" || phase === "count") {
       drawChar(player.x, PY, R, profile.avatar, 195, 1);
+      if (shieldT > 0 && (shieldT > 0.8 || Math.floor(shieldT * 10) % 2 === 0)) {
+        ctx.beginPath(); ctx.arc(player.x, PY, R + 10, 0, 6.283);
+        ctx.fillStyle = "rgba(76,201,240,.22)"; ctx.fill();
+        ctx.strokeStyle = "rgba(200,245,255,.95)"; ctx.lineWidth = 3.5; ctx.stroke();
+      }
       if (mode === "multi") {
         ctx.textAlign = "center"; ctx.font = "bold 11px system-ui";
         ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.strokeText("أنت", player.x, PY - R - 6);
@@ -453,8 +598,9 @@ function draw(dt) {
         ctx.fillText("أنت", player.x, PY - R - 6);
       }
     }
+    drawPows(); drawRockets(); drawBuffs();
     for (const p of parts) {
-      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = "#ffd166"; ctx.fillRect(p.x, p.y, 4, 4);
+      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c || "#ffd166"; ctx.fillRect(p.x, p.y, 4, 4);
     }
     ctx.globalAlpha = 1;
     if (phase === "count") {
@@ -485,6 +631,9 @@ function frame(now) {
   }
   $("score").textContent = score;
   $("banner").style.opacity = bannerT > 0 && (phase === "play" || phase === "spectate") ? 1 : 0;
+  const showBtn = phase === "play" && charges > 0;
+  $("rocketBtn").classList.toggle("hidden", !showBtn);
+  if (showBtn) $("rocketCount").textContent = "×" + charges;
   draw(dt);
   requestAnimationFrame(frame);
 }
@@ -501,6 +650,7 @@ function startGame(seed, multi) {
   rng = mulberry32(seed);
   obs = []; parts = [];
   time = 0; score = 0; spawnT = 0; chaosT = 8; bannerT = 0; acc = 0;
+  pows = []; rockets = []; powT = POW_EVERY; shieldT = 0; slowT = 0; charges = 0;
   player = { x: WW / 2 }; targetX = WW / 2;
   $("score").textContent = 0; setInfo("");
   show(null);
@@ -538,7 +688,11 @@ function pointer(e) {
 cv.addEventListener("touchstart", pointer, { passive: true });
 cv.addEventListener("touchmove", pointer, { passive: true });
 cv.addEventListener("mousemove", pointer);
-addEventListener("keydown", e => { keys[e.key] = true; });
+addEventListener("keydown", e => {
+  keys[e.key] = true;
+  if (e.key === " " || e.key === "ArrowUp") { e.preventDefault(); fireRocket(); }
+});
+$("rocketBtn").addEventListener("pointerdown", e => { e.preventDefault(); fireRocket(); });
 addEventListener("keyup", e => { keys[e.key] = false; });
 
 // ================= فردي =================
