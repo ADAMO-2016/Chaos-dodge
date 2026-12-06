@@ -56,6 +56,9 @@
   #toast { position: fixed; top: 34%; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: 800;
     color: #fff; text-shadow: 0 2px 10px #000, 0 0 4px #000; opacity: 0; transition: opacity .3s;
     pointer-events: none; padding: 0 16px; }
+  button.google { background: #fff; color: #222; border: 2px solid #4285f4; }
+  .who { font-size: 14px; color: #b9b9d6; margin: 6px 0; word-break: break-all; direction: ltr; }
+  .okc { color: #80ed99 !important; } .errc { color: #ff8fa3 !important; }
 </style>
 </head>
 <body>
@@ -76,7 +79,14 @@
 
     <div class="card">
       <img id="avatarPrev" class="avatar" alt="">
-      <input id="nameInput" maxlength="12" placeholder="اسمك في اللعبة">
+      <div id="authOut">
+        <button id="googleBtn" class="google">👤 تسجيل الدخول بحساب Google</button>
+        <div class="small">بدون كلمة سر: تختار حسابك فقط. الدخول مطلوب للغرف ولحفظ نتيجتك.</div>
+      </div>
+      <div id="authIn" class="hidden"><div class="who" id="accEmail"></div></div>
+      <input id="nameInput" maxlength="12" placeholder="اسمك في اللعبة (فريد)">
+      <button id="nameBtn" class="hidden">احفظ الاسم</button>
+      <div class="small" id="nameMsg"></div>
       <div class="row">
         <input id="robloxInput" maxlength="30" placeholder="اسم حسابك في روبلوكس">
         <button id="robloxBtn" class="sm">جلب</button>
@@ -84,6 +94,7 @@
       <button id="pickBtn" class="alt">أو اختر صورة من جهازك</button>
       <input type="file" id="fileInput" accept="image/*" class="hidden">
       <div class="small" id="charMsg"></div>
+      <button id="logoutBtn" class="alt hidden">تسجيل الخروج</button>
     </div>
 
     <button id="soloBtn">لعب فردي</button>
@@ -118,7 +129,7 @@
   <div class="panel">
     <h2>خسرت! 💥</h2>
     <div class="big" id="finalScore">0</div>
-    <input id="saveName" maxlength="12" placeholder="اكتب اسمك">
+    <div class="small" id="saveAs"></div>
     <button id="saveBtn">احفظ نتيجتي</button>
     <ol id="board2"></ol>
     <button id="againBtn" class="alt">العب مرة أخرى</button>
@@ -142,8 +153,8 @@
 // ================= Firebase =================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
-import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc,
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, addDoc, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, runTransaction,
   onSnapshot, query, orderBy, limit, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -184,6 +195,7 @@ const profile = {
   avatar: localStorage.getItem("dc_avatar") || "",
   roblox: localStorage.getItem("dc_roblox") || ""
 };
+const account = { uid: null, email: "", name: "" };   // حساب Google + الاسم الفريد المسجّل
 function saveProfile() {
   try {
     localStorage.setItem("dc_name", profile.name);
@@ -214,8 +226,9 @@ function safeSrc(s) { return validAvatar(s) ? s : DEFAULT_AVATAR; }
 
 function refreshProfileUI() {
   $("avatarPrev").src = safeSrc(profile.avatar);
-  $("nameInput").value = profile.name;
+  $("nameInput").value = account.name || profile.name;
   $("robloxInput").value = profile.roblox;
+  refreshAuthUI();
 }
 
 function loadImage(src, cors) {
@@ -264,7 +277,10 @@ async function fetchRoblox(name) {
   catch (e) { if (validAvatar(url)) return url; throw new Error("noimg"); }
 }
 
-$("nameInput").addEventListener("input", e => { profile.name = e.target.value.trim().slice(0, 12); saveProfile(); });
+$("nameInput").addEventListener("input", e => {
+  if (!account.uid) { profile.name = e.target.value.trim().slice(0, 12); saveProfile(); }   // اسم الضيف (محلي فقط)
+  refreshAuthUI();
+});
 
 $("robloxBtn").addEventListener("click", async () => {
   const name = $("robloxInput").value.trim();
@@ -296,6 +312,107 @@ $("fileInput").addEventListener("change", e => {
   };
   fr.readAsDataURL(f);
   e.target.value = "";
+});
+
+// ================= حساب Google + أسماء فريدة =================
+// الاسم: 2-12 حرفًا (عربي/إنجليزي/أرقام/_/مسافة) بدون تشكيل. الفرادة تُحجز في usernames/{الاسم بحروف صغيرة}
+const NAME_RE = /^[\p{Script=Latin}\p{Script=Arabic}\p{N}][\p{Script=Latin}\p{Script=Arabic}\p{N}_ ]{1,11}$/u;
+function normName(s) { return String(s || "").normalize("NFKC").trim().replace(/\s+/g, " "); }
+function checkName(raw) {
+  const name = normName(raw);
+  if (name.length < 2 || name.length > 12) return { err: "الاسم من 2 إلى 12 حرفًا." };
+  if (/[\p{M}ـ]/u.test(name) || !NAME_RE.test(name))
+    return { err: "استخدم حروفًا عربية أو إنجليزية وأرقامًا فقط (و _ ومسافة)، بدون تشكيل أو رموز." };
+  return { name, key: name.toLowerCase() };
+}
+function setNameMsg(t, cls) { const m = $("nameMsg"); m.textContent = t || ""; m.className = "small" + (cls ? " " + cls : ""); }
+
+function authErr(e) {
+  const c = String((e && e.code) || e || "");
+  if (c.includes("popup-closed") || c.includes("cancelled-popup")) return "";
+  if (c.includes("popup-blocked")) return "المتصفح منع نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة ثم جرّب مرة ثانية.";
+  if (c.includes("unauthorized-domain")) return "الموقع غير مصرّح في Firebase: أضف adamo-2016.github.io في Authentication ← Settings ← Authorized domains.";
+  if (c.includes("operation-not-allowed")) return "فعّل Google من Firebase ← Authentication ← Sign-in method.";
+  if (c.includes("network")) return "مشكلة في الاتصال بالإنترنت.";
+  return "تعذّر تسجيل الدخول: " + c;
+}
+
+function refreshAuthUI() {
+  const inn = !!account.uid;
+  $("authOut").classList.toggle("hidden", inn);
+  $("authIn").classList.toggle("hidden", !inn);
+  $("logoutBtn").classList.toggle("hidden", !inn);
+  $("accEmail").textContent = inn ? "✅ " + account.email : "";
+  if (document.activeElement !== $("nameInput")) $("nameInput").value = account.name || profile.name;
+  const cur = normName($("nameInput").value);
+  $("nameBtn").classList.toggle("hidden", !(inn && cur && cur !== account.name));
+  $("nameBtn").textContent = account.name ? "تغيير الاسم" : "احفظ الاسم";
+}
+
+let accountReady = Promise.resolve();
+async function setUser(user) {
+  if (user && user.isAnonymous) { try { await signOut(auth); } catch (e) {} user = null; }  // الدخول المجهول القديم لا يُعتمد
+  if (!user) { account.uid = null; account.email = ""; account.name = ""; refreshAuthUI(); return; }
+  account.uid = user.uid; account.email = user.email || ""; account.name = "";
+  try {
+    const s = await getDoc(doc(db, "users", user.uid));
+    account.name = s.exists() ? String(s.data().name || "") : "";
+  } catch (e) { console.error(e); }
+  setNameMsg(account.name ? "" : "اختر اسمًا فريدًا لا يستخدمه غيرك ثم اضغط «احفظ الاسم»");
+  refreshAuthUI();
+}
+onAuthStateChanged(auth, u => { accountReady = setUser(u); });
+
+async function googleLogin() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const cred = await signInWithPopup(auth, provider);
+  await setUser(cred.user);
+}
+
+// حجز الاسم داخل معاملة (transaction) حتى لا يأخذه شخصان بنفس اللحظة
+async function claimName(raw) {
+  const v = checkName(raw);
+  if (v.err) throw v.err;
+  if (!account.uid) throw "سجّل الدخول أولًا.";
+  const uid = account.uid, uref = doc(db, "users", uid), nref = doc(db, "usernames", v.key);
+  try {
+    await runTransaction(db, async tx => {
+      const n = await tx.get(nref);
+      if (n.exists() && n.data().uid !== uid) throw "TAKEN";
+      const u = await tx.get(uref);
+      const old = u.exists() ? u.data() : null;
+      if (old && old.nameLower && old.nameLower !== v.key) tx.delete(doc(db, "usernames", old.nameLower));  // تغيير الاسم يحرّر القديم
+      if (!n.exists()) tx.set(nref, { uid });
+      if (old) tx.update(uref, { name: v.name, nameLower: v.key });
+      else tx.set(uref, { name: v.name, nameLower: v.key, createdAt: serverTimestamp() });
+    });
+  } catch (e) {
+    if (String((e && e.message) || e).includes("TAKEN")) throw "هذا الاسم مستخدم، اختر اسمًا آخر.";
+    throw e;
+  }
+  account.name = v.name;
+}
+
+function updateSaveAs() {
+  $("saveAs").textContent = account.name ? "سيُحفظ باسم: " + account.name
+    : account.uid ? "اختر اسمك الفريد من القائمة الرئيسية لتحفظ نتيجتك"
+    : "سجّل الدخول بحساب Google لتحفظ نتيجتك في لوحة المتصدرين";
+  $("saveBtn").textContent = account.uid ? "احفظ نتيجتي" : "سجّل الدخول واحفظ نتيجتي";
+}
+
+$("googleBtn").addEventListener("click", async () => {
+  $("googleBtn").disabled = true; setNameMsg("");
+  try { await googleLogin(); }
+  catch (e) { console.error(e); const m = authErr(e); if (m) setNameMsg(m, "errc"); }
+  $("googleBtn").disabled = false;
+});
+$("logoutBtn").addEventListener("click", async () => { try { await signOut(auth); } catch (e) { console.error(e); } setNameMsg(""); });
+$("nameBtn").addEventListener("click", async () => {
+  $("nameBtn").disabled = true; setNameMsg("جاري الحفظ...");
+  try { await claimName($("nameInput").value); setNameMsg("تم حفظ الاسم ✅", "okc"); }
+  catch (e) { console.error(e); setNameMsg(friendlyError(e), "errc"); }
+  $("nameBtn").disabled = false; refreshAuthUI();
 });
 
 // ================= لوحة المتصدرين (فردي) =================
@@ -672,8 +789,8 @@ function die() {
   } else {
     phase = "over";
     $("finalScore").textContent = score;
-    $("saveName").value = profile.name;
-    $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
+    updateSaveAs();
+    $("saveBtn").disabled = false;
     $("msg").textContent = ""; $("board2").innerHTML = "";
     setTimeout(() => { if (phase === "over") { show("over"); loadBoard($("board2")); } }, 600);
   }
@@ -700,19 +817,30 @@ $("soloBtn").addEventListener("click", () => startGame(Math.floor(Math.random() 
 $("againBtn").addEventListener("click", () => startGame(Math.floor(Math.random() * 2147483647), false));
 $("menuBtn").addEventListener("click", () => { phase = "menu"; show("menu"); loadBoard($("board1")); });
 
+// لكل لاعب نتيجة واحدة في اللوحة (أفضل نتيجة) في المستند scores/{uid}
 $("saveBtn").addEventListener("click", async () => {
-  const name = $("saveName").value.trim().slice(0, 12);
-  if (!name) { $("msg").textContent = "اكتب اسمك أولاً"; return; }
-  $("saveBtn").disabled = true; $("saveBtn").textContent = "جاري الحفظ...";
+  $("msg").textContent = "";
+  $("saveBtn").disabled = true;
   try {
-    profile.name = name; saveProfile();
-    await addDoc(collection(db, "scores"), { name, score, createdAt: serverTimestamp() });
-    $("saveBtn").textContent = "تم الحفظ ✅";
+    if (!account.uid) { $("saveBtn").textContent = "جاري تسجيل الدخول..."; await googleLogin(); updateSaveAs(); }
+    await accountReady;
+    if (!account.uid) throw "";
+    if (!account.name) throw "اختر اسمك الفريد من القائمة الرئيسية أولًا، ثم ارجع واحفظ نتيجتك.";
+    $("saveBtn").textContent = "جاري الحفظ...";
+    const ref = doc(db, "scores", account.uid);
+    const cur = await getDoc(ref);
+    if (cur.exists() && Number(cur.data().score) >= score) {
+      $("saveBtn").textContent = "نتيجتك الأفضل محفوظة ✅";
+      $("msg").textContent = "أفضل نتيجة لك في اللوحة: " + cur.data().score;
+    } else {
+      await setDoc(ref, { name: account.name, score, uid: account.uid, createdAt: serverTimestamp() });
+      $("saveBtn").textContent = "تم الحفظ ✅";
+    }
     loadBoard($("board2"));
   } catch (e) {
     console.error(e);
-    $("saveBtn").disabled = false; $("saveBtn").textContent = "احفظ نتيجتي";
-    $("msg").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore.";
+    $("saveBtn").disabled = false; updateSaveAs();
+    $("msg").textContent = typeof e === "string" ? e : friendlyError(e);
   }
 });
 
@@ -728,23 +856,26 @@ function genCode() { let c = ""; for (let i = 0; i < 4; i++) c += CODE_CHARS[Mat
 function netMsg(t) { $("netMsg").textContent = t; }
 
 function friendlyError(e) {
-  const c = (e && (e.code || e.message)) || "";
-  if (String(c).includes("auth/operation-not-allowed") || String(c).includes("auth/admin-restricted"))
-    return "فعّل الدخول المجهول (Anonymous) من Firebase ← Authentication ← Sign-in method.";
-  if (String(c).includes("permission-denied"))
-    return "قواعد Firestore ما اتحدثت بعد. حدّثها بالقواعد الجديدة وانشرها.";
+  const c = String((e && (e.code || e.message)) || e || "");
+  if (c.includes("permission-denied"))
+    return "القواعد ما سمحت بهذه العملية. تأكد أنك نشرت قواعد Firestore الجديدة، وأنك سجّلت الدخول واخترت اسمًا.";
+  if (c.includes("auth/")) return authErr(e);
   return typeof e === "string" ? e : (e && e.message) || "حصل خطأ، جرّب مرة ثانية.";
 }
 
-async function ensureAuth() {
-  if (auth.currentUser) return auth.currentUser.uid;
-  const c = await signInAnonymously(auth);
-  return c.user.uid;
+// الغرف تتطلب حساب Google + اسمًا فريدًا مسجّلًا
+async function requireAccount() {
+  await accountReady;
+  if (!account.uid) throw "سجّل الدخول بحساب Google أولًا لتلعب في الغرف.";
+  if (!account.name) throw "اختر اسمك الفريد أولًا (في بطاقة الشخصية) ثم اضغط «احفظ الاسم».";
+  myUid = account.uid;
 }
 
 async function joinAsPlayer(code) {
-  await setDoc(doc(db, "rooms", code, "players", myUid), {
-    name: profile.name || "لاعب",
+  const ref = doc(db, "rooms", code, "players", myUid);
+  try { await deleteDoc(ref); } catch (e) {}   // نحذف أي بقايا قديمة ثم ننشئ المستند من جديد
+  await setDoc(ref, {
+    name: account.name,
     avatar: validAvatar(profile.avatar) ? profile.avatar : "",
     x: WW / 2, alive: false, score: 0, round: -1, ts: Date.now()
   });
@@ -891,7 +1022,7 @@ async function withBusy(fn) {
 
 $("createBtn").addEventListener("click", () => withBusy(async () => {
   netMsg("جاري إنشاء الغرفة...");
-  myUid = await ensureAuth();
+  await requireAccount();
   let code = null;
   for (let i = 0; i < 6; i++) {
     const c = genCode();
@@ -908,7 +1039,7 @@ $("joinBtn").addEventListener("click", () => withBusy(async () => {
   const code = $("codeInput").value.trim().toUpperCase();
   if (code.length !== 4) throw "اكتب كود الغرفة (4 خانات).";
   netMsg("جاري الدخول...");
-  myUid = await ensureAuth();
+  await requireAccount();
   const s = await getDoc(doc(db, "rooms", code));
   if (!s.exists()) throw "ما في غرفة بهذا الكود.";
   if (s.data().state === "playing") throw "اللعبة بدأت في هذه الغرفة، انتظر الجولة القادمة.";
