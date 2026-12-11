@@ -75,7 +75,7 @@
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>DODGE CHAOS</h1>
-    <p>حرّك إصبعك لتتجنب الصخور الساقطة. العب لوحدك أو مع أصدقائك في غرفة بكود.<br>كل 15 ثانية تنزل فقاعة قدرة: 🛡️ درع · ⏳ إبطاء · 🚀 صواريخ</p>
+    <p>حرّك إصبعك لتتجنب الصخور والأوراق والمرجان الساقطة. العب لوحدك أو مع أصدقائك في غرفة بكود.<br>كل 15 ثانية تنزل فقاعة قدرة: 🛡️ درع · ⏳ إبطاء · 🚀 صواريخ</p>
 
     <div class="card">
       <img id="avatarPrev" class="avatar" alt="">
@@ -97,6 +97,7 @@
       <button id="logoutBtn" class="alt hidden">تسجيل الخروج</button>
     </div>
 
+    <div class="small">تبدأ دائمًا من الجبل ⛰️ — عند 800 نقطة الغابة 🌲 وعند 1600 المحيط 🌊. إذا مُتّ ترجع من البداية!</div>
     <button id="soloBtn">لعب فردي</button>
     <button id="createBtn" class="alt">إنشاء غرفة</button>
     <div class="row">
@@ -187,6 +188,9 @@ function loadAsset(src) {
   return e;
 }
 const rockImg = loadAsset(ROCK_SRC), mountainImg = loadAsset(MOUNTAIN_SRC);
+const forestImg = loadAsset("forest.jpg"), oceanImg = loadAsset("ocean.jpg");
+const spr2Img = loadAsset("sprites2.png");   // إطاران 160px: ورقة الغابة، مرجان المحيط
+const bgImgs = [mountainImg, forestImg, oceanImg];
 const powImg = loadAsset("powerups.png"); // 3 أيقونات بالترتيب: إبطاء، درع، صاروخ (128px لكل واحدة)
 
 // ================= الملف الشخصي والشخصية =================
@@ -463,6 +467,16 @@ let rng = Math.random, keys = {};
 // القدرات
 const POW_EVERY = 15, SHIELD_TIME = 3, SLOW_TIME = 5, SLOW_FACTOR = 0.4;
 let pows = [], rockets = [], powT = POW_EVERY, shieldT = 0, slowT = 0, charges = 0, toastTimer = null;
+// المراحل: الجبل (صخور) ← الغابة (أوراق) ← المحيط (مرجان). تتبدل حسب النقاط: 800 غابة، 1600 محيط
+// والمرحلة تعتمد على زمن اللعب فقط، فتتطابق عند كل لاعبي الغرفة
+const STAGE_SCORES = [0, 800, 1600];   // نقاط الدخول لكل مرحلة (النقاط = الزمن×10، فتتطابق في الغرف)
+const STAGES = [
+  { title: "⛰️ مرحلة الجبل", veil: 0.28, grad: ["#0b0b17", "#1b1030"] },
+  { title: "🌲 مرحلة الغابة! الأوراق تتساقط", veil: 0.26, grad: ["#12351c", "#0b1f12"] },
+  { title: "🌊 مرحلة المحيط! احذر المرجان", veil: 0.16, grad: ["#0a2a4a", "#06182e"] }
+];
+const BG_ANCHOR = [0.25, 0.5, 0.5], CHIP = ["#cfd6e6", "#8ddc7a", "#ff8fa3"];
+let stageIdx = 0, prevStage = 0, fade = 1;
 let best = Number(localStorage.getItem("dc_best") || 0);
 $("best").textContent = best;
 
@@ -471,7 +485,7 @@ function setInfo(t) { $("info").textContent = t; }
 function spawn(side) {
   const diff = 1 + time / 25;
   const r = 9 + rng() * 18;
-  const o = { r, hue: Math.floor(rng() * 360), rot: 0 };
+  const o = { r, hue: Math.floor(rng() * 360), rot: 0, kind: stageIdx };   // kind: 0 صخرة، 1 ورقة، 2 مرجان
   if (side) {
     o.x = side === "L" ? -r : WW + r;
     o.y = rng() * WH * 0.6;
@@ -516,7 +530,7 @@ function fireRocket() {
 function blast(x, y) {
   for (let j = obs.length - 1; j >= 0; j--) {
     const o = obs[j], dx = o.x - x, dy = o.y - y;
-    if (dx * dx + dy * dy < (o.r + 42) ** 2) { explode(o.x, o.y, "#cfd6e6", 10); obs.splice(j, 1); }
+    if (dx * dx + dy * dy < (o.r + 42) ** 2) { explode(o.x, o.y, CHIP[o.kind || 0], 10); obs.splice(j, 1); }
   }
   explode(x, y, "#ff8c42", 22);
 }
@@ -562,6 +576,8 @@ function updatePowers() {
 
 function step() {
   time += STEP;
+  const st = phase === "play" ? (score >= STAGE_SCORES[2] ? 2 : score >= STAGE_SCORES[1] ? 1 : 0) : stageIdx;
+  if (st !== stageIdx) { prevStage = stageIdx; stageIdx = st; fade = 0; toast(STAGES[st].title); }
   if (phase === "play") {
     const k = (keys.ArrowLeft || keys.a ? -1 : 0) + (keys.ArrowRight || keys.d ? 1 : 0);
     if (k) targetX += k * 380 * STEP;
@@ -588,7 +604,7 @@ function step() {
     if (phase === "play") {
       const dx = o.x - player.x, dy = o.y - PY;
       if (dx * dx + dy * dy < (o.r + R * 0.8) ** 2) {
-        if (shieldT > 0) { explode(o.x, o.y, "#cfd6e6", 10); obs.splice(i, 1); }  // الدرع يكسر الصخرة
+        if (shieldT > 0) { explode(o.x, o.y, CHIP[o.kind || 0], 10); obs.splice(i, 1); }  // الدرع يكسر الصخرة
         else die();
       }
     }
@@ -657,19 +673,26 @@ function drawBuffs() {
   });
 }
 
-function draw(dt) {
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  // الخلفية: صورة الجبل تتمدد (cover) لتملأ الشاشة كاملة مهما كان حجم الجهاز
-  if (mountainImg.ok) {
-    const iw = mountainImg.im.width, ih = mountainImg.im.height;
-    const s = Math.max(W / iw, H / ih), dw = iw * s, dh = ih * s;
-    ctx.drawImage(mountainImg.im, (W - dw) / 2, (H - dh) * 0.25, dw, dh);
-    ctx.fillStyle = "rgba(6,6,24,.28)"; ctx.fillRect(0, 0, W, H);
+// خلفية المرحلة i: الصورة تتمدد (cover) لتملأ الشاشة كاملة مهما كان حجم الجهاز
+function drawBg(i, alpha) {
+  const e = bgImgs[i];
+  ctx.save(); ctx.globalAlpha = alpha;
+  if (e.ok) {
+    const iw = e.im.width, ih = e.im.height, s = Math.max(W / iw, H / ih), dw = iw * s, dh = ih * s;
+    ctx.drawImage(e.im, (W - dw) / 2, (H - dh) * BG_ANCHOR[i], dw, dh);
+    ctx.fillStyle = "rgba(6,6,24," + STAGES[i].veil + ")"; ctx.fillRect(0, 0, W, H);
   } else {
     const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, "#0b0b17"); bg.addColorStop(1, "#1b1030");
+    bg.addColorStop(0, STAGES[i].grad[0]); bg.addColorStop(1, STAGES[i].grad[1]);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   }
+  ctx.restore();
+}
+
+function draw(dt) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (fade < 1) drawBg(prevStage, 1);   // انتقال ناعم بين خلفيتين
+  drawBg(stageIdx, fade);
   ctx.setTransform(DPR * scale, 0, 0, DPR * scale, DPR * offX, DPR * offY);
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, WW, WH); ctx.clip();
@@ -679,11 +702,14 @@ function draw(dt) {
   if (phase === "count" || phase === "play" || phase === "spectate" || phase === "over") {
     for (const o of obs) {
       ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rot);
-      if (rockImg.ok) {
-        const rh = o.r * 2.5, rw = rh * rockImg.im.width / rockImg.im.height;
+      const k = o.kind || 0, rh = o.r * 2.5;
+      if (k === 0 && rockImg.ok) {
+        const rw = rh * rockImg.im.width / rockImg.im.height;
         ctx.drawImage(rockImg.im, -rw / 2, -rh / 2, rw, rh);
+      } else if (k > 0 && spr2Img.ok) {
+        ctx.drawImage(spr2Img.im, (k - 1) * 160, 0, 160, 160, -rh / 2, -rh / 2, rh, rh);
       } else {
-        ctx.fillStyle = "#8a93a6"; ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 2;
+        ctx.fillStyle = CHIP[k]; ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, 0, o.r, 0, 6.283); ctx.fill(); ctx.stroke();
       }
       ctx.restore();
@@ -732,6 +758,7 @@ function draw(dt) {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (fade < 1) fade = Math.min(1, fade + dt / 1.2);
   if (phase === "count") {
     cd -= dt;
     if (cd <= 0) { phase = "play"; acc = 0; setInfo(""); }
@@ -758,6 +785,7 @@ function frame(now) {
 // ================= الشاشات =================
 const screens = ["menu", "lobby", "over", "results"];
 function show(id) {
+  if (id === "menu") { stageIdx = prevStage = 0; fade = 1; }   // القائمة دائمًا الجبل
   screens.forEach(s => $(s).classList.toggle("hidden", s !== id));
   $("rank").classList.toggle("hidden", !(id === null && mode === "multi"));
 }
@@ -768,6 +796,7 @@ function startGame(seed, multi) {
   obs = []; parts = [];
   time = 0; score = 0; spawnT = 0; chaosT = 8; bannerT = 0; acc = 0;
   pows = []; rockets = []; powT = POW_EVERY; shieldT = 0; slowT = 0; charges = 0;
+  stageIdx = prevStage = 0; fade = 1;   // دائمًا من الجبل، والموت = رجوع للبداية
   player = { x: WW / 2 }; targetX = WW / 2;
   $("score").textContent = 0; setInfo("");
   show(null);
@@ -1065,6 +1094,7 @@ $("copyBtn").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(roomCode); $("lobbyMsg").textContent = "تم نسخ الكود ✅"; }
   catch (e) { $("lobbyMsg").textContent = "الكود: " + roomCode; }
 });
+
 
 // ================= تشغيل =================
 refreshProfileUI();
